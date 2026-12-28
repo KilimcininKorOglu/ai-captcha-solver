@@ -151,15 +151,15 @@ The solver uses the keys in turn and skips a key that is resting. Google applies
 
 ## Errors and Retries
 
-| Event                                         | Gemini                                                                    | OpenAI and Anthropic                     |
-|-----------------------------------------------|---------------------------------------------------------------------------|------------------------------------------|
-| HTTP 429, daily quota                         | The key rests until midnight Pacific time. `Solve` returns an error       | Same as any other HTTP 429               |
-| Any other HTTP 429                            | The key rests for the time the API gives. `Solve` waits, then tries again | `Solve` waits, then tries again          |
-| HTTP 401 or 403                               | The key rests for 24 hours. `Solve` returns an error                      | `Solve` returns an `AuthError` at once   |
-| Other HTTP error, network error, invalid code | Counts as an attempt, up to `MaxRetries`                                  | Counts as an attempt, up to `MaxRetries` |
+| Event                                         | Gemini                                                               | OpenAI and Anthropic                     |
+|-----------------------------------------------|----------------------------------------------------------------------|------------------------------------------|
+| HTTP 429, daily quota                         | The key rests until midnight Pacific time. `Solve` uses the next key | Same as any other HTTP 429               |
+| Any other HTTP 429                            | The key rests for the time the API gives. `Solve` uses the next key  | `Solve` waits, then tries again          |
+| HTTP 401 or 403                               | The key rests for 24 hours. `Solve` uses the next key                | `Solve` returns an `AuthError` at once   |
+| Other HTTP error, network error, invalid code | Counts as an attempt, up to `MaxRetries`                             | Counts as an attempt, up to `MaxRetries` |
 
-- When `Solve` returns an error because a Gemini key rests, call it again: the next call uses the next available key of the pool.
-- The wait time comes from the `RetryInfo` detail (Gemini) or the `Retry-After` header. Without them it is 60 seconds.
+- When all Gemini keys rest, `Solve` waits for the first key that becomes free. A single key works the same way.
+- The wait time comes from the `RetryInfo` detail (Gemini) or the `Retry-After` header, up to 60 seconds. Without them it is 60 seconds.
 - The daily reset uses a fixed UTC-8 offset, so that it also works on systems without time zone data. During daylight saving time the key rests one hour longer than necessary.
 - `Solve` starts no new attempt after 5 minutes, and returns an error at once when a wait would pass that limit. One request can take up to 30 seconds.
 
@@ -168,6 +168,7 @@ The solver uses the keys in turn and skips a key that is resting. Google applies
 1. The library sends the image and the prompt to the model.
 2. It converts the answer to lowercase and removes everything except letters and digits.
 3. It accepts a result of 4 to 8 characters. If the model writes a longer text, it looks for the code in quotes and in single words.
+4. If the model says in English that it cannot read the image, the answer counts as a failed attempt.
 
 The library cannot tell a wrong code from a correct one. It also loses the case of the letters, so it does not fit case-sensitive CAPTCHAs.
 

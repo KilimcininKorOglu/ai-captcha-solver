@@ -151,15 +151,15 @@ Solver key'leri sırayla kullanır ve beklemedeki key'i atlar. Google [rate limi
 
 ## Hatalar ve Yeniden Denemeler
 
-| Olay                                         | Gemini                                                                            | OpenAI ve Anthropic                               |
-|----------------------------------------------|-----------------------------------------------------------------------------------|---------------------------------------------------|
-| HTTP 429, günlük kota                        | Key, Pasifik saatiyle gece yarısına kadar beklemeye alınır. `Solve` hata döndürür | Diğer HTTP 429 yanıtlarıyla aynıdır               |
-| Diğer HTTP 429 yanıtları                     | Key, API'nin verdiği süre kadar beklemeye alınır. `Solve` bekler ve yeniden dener | `Solve` bekler ve yeniden dener                   |
-| HTTP 401 veya 403                            | Key 24 saat beklemeye alınır. `Solve` hata döndürür                               | `Solve` hemen `AuthError` döndürür                |
-| Diğer HTTP hataları, ağ hatası, geçersiz kod | Deneme sayılır, en fazla `MaxRetries` kez denenir                                 | Deneme sayılır, en fazla `MaxRetries` kez denenir |
+| Olay                                         | Gemini                                                                                      | OpenAI ve Anthropic                               |
+|----------------------------------------------|---------------------------------------------------------------------------------------------|---------------------------------------------------|
+| HTTP 429, günlük kota                        | Key, Pasifik saatiyle gece yarısına kadar beklemeye alınır. `Solve` sıradaki key'i kullanır | Diğer HTTP 429 yanıtlarıyla aynıdır               |
+| Diğer HTTP 429 yanıtları                     | Key, API'nin verdiği süre kadar beklemeye alınır. `Solve` sıradaki key'i kullanır           | `Solve` bekler ve yeniden dener                   |
+| HTTP 401 veya 403                            | Key 24 saat beklemeye alınır. `Solve` sıradaki key'i kullanır                               | `Solve` hemen `AuthError` döndürür                |
+| Diğer HTTP hataları, ağ hatası, geçersiz kod | Deneme sayılır, en fazla `MaxRetries` kez denenir                                           | Deneme sayılır, en fazla `MaxRetries` kez denenir |
 
-- Bir Gemini key'i beklemeye alındığı için `Solve` hata döndürürse onu yeniden çağırın. Sonraki çağrı, pool'daki sıradaki uygun key'i kullanır.
-- Bekleme süresi `RetryInfo` detayından (Gemini) veya `Retry-After` header'ından gelir. İkisi de yoksa süre 60 saniyedir.
+- Tüm Gemini key'leri beklemedeyse `Solve`, ilk uygun olacak key'i bekler. Tek key kullanırken de aynı kural geçerlidir.
+- Bekleme süresi `RetryInfo` detayından (Gemini) veya `Retry-After` header'ından gelir ve en fazla 60 saniyedir. İkisi de yoksa süre 60 saniyedir.
 - Günlük sıfırlama sabit UTC-8 farkıyla hesaplanır. Böylece saat dilimi verisi olmayan sistemlerde de çalışır. Yaz saatinde key gerekenden bir saat fazla bekler.
 - `Solve`, 5 dakikadan sonra yeni deneme başlatmaz. Bekleme bu sınırı aşacaksa hemen hata döndürür. Tek bir istek en fazla 30 saniye sürebilir.
 
@@ -168,6 +168,7 @@ Solver key'leri sırayla kullanır ve beklemedeki key'i atlar. Google [rate limi
 1. Kütüphane görseli ve prompt'u modele gönderir.
 2. Cevabı küçük harfe çevirir, harf ve rakam dışındaki her şeyi siler.
 3. 4 ile 8 karakter arasındaki sonucu kabul eder. Model daha uzun bir metin yazarsa kodu tırnak içinde ve tek tek kelimelerde arar.
+4. Model görseli okuyamadığını İngilizce olarak yazarsa bu cevap başarısız deneme sayılır.
 
 Kütüphane yanlış kodu doğru koddan ayıramaz. Büyük ve küçük harf farkı da kaybolur, bu yüzden bu farkı arayan CAPTCHA'lara uygun değildir.
 
