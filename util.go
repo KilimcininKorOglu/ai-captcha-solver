@@ -2,6 +2,7 @@ package captcha
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -27,9 +28,8 @@ func isRefusal(text string) bool {
 // lastCode returns the last word of text that is a valid code and that accept
 // allows.
 func lastCode(text string, accept func(code string) bool) (string, bool) {
-	words := strings.Fields(text)
-	for i := len(words) - 1; i >= 0; i-- {
-		if clean := cleanAlphaNum(words[i]); isValidCode(clean) && accept(clean) {
+	for _, word := range slices.Backward(strings.Fields(text)) {
+		if clean := cleanAlphaNum(word); isValidCode(clean) && accept(clean) {
 			return clean, true
 		}
 	}
@@ -65,13 +65,10 @@ func findCode(text string) (string, bool) {
 	}
 
 	for _, pat := range []string{`"`, `'`, "`", "**"} {
-		if i := strings.Index(text, pat); i >= 0 {
-			rest := text[i+len(pat):]
-			if j := strings.Index(rest, pat); j > 0 {
-				if clean := cleanAlphaNum(rest[:j]); isValidCode(clean) {
-					return clean, true
-				}
-			}
+		_, rest, _ := strings.Cut(text, pat)
+		quoted, _, closed := strings.Cut(rest, pat)
+		if clean := cleanAlphaNum(quoted); closed && isValidCode(clean) {
+			return clean, true
 		}
 	}
 

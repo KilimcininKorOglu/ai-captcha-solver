@@ -103,16 +103,14 @@ func (s *Solver) Solve(imageData []byte) (string, error) {
 			return code, nil
 		}
 
-		var rle *RateLimitError
-		if errors.As(err, &rle) {
+		if rle, ok := errors.AsType[*RateLimitError](err); ok {
 			if err := s.waitForQuota(rle, remaining); err != nil {
 				return "", err
 			}
 			continue
 		}
 
-		var ae *AuthError
-		if errors.As(err, &ae) {
+		if ae, ok := errors.AsType[*AuthError](err); ok {
 			return "", fmt.Errorf("%s: %w", s.provider.Name(), ae)
 		}
 

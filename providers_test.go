@@ -64,8 +64,7 @@ func TestAuthFailureStopsAtOnce(t *testing.T) {
 		url, requests := mockAPI(t, func(map[string]any) (int, string) { return 401, `{}` })
 
 		_, err := solve(Config{Provider: provider, BaseURL: url, APIKey: "k", Model: "m"})
-		var ae *AuthError
-		if !errors.As(err, &ae) {
+		if _, ok := errors.AsType[*AuthError](err); !ok {
 			t.Errorf("%s: err = %v, want AuthError", provider, err)
 		}
 		if len(*requests) != 1 {

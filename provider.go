@@ -8,7 +8,7 @@ type Provider interface {
 }
 
 type RateLimitError struct {
-	Wait    interface{}
+	Wait    any
 	Message string
 }
 

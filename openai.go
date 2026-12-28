@@ -54,7 +54,7 @@ func (o *openaiProvider) Call(imageData []byte, prompt string) (string, error) {
 			},
 		}},
 		MaxTokens:   defaultMaxTokens,
-		Temperature: floatPtr(0),
+		Temperature: new(0.0),
 	}
 
 	resp, err := o.postAccepted(reqBody)
@@ -165,5 +165,3 @@ type openaiChoice struct {
 type openaiMessageResponse struct {
 	Content string `json:"content"`
 }
-
-func floatPtr(f float64) *float64 { return &f }
