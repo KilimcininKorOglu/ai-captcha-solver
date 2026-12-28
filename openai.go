@@ -1,14 +1,9 @@
 package captcha
 
 import (
-	"bytes"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"io"
-	"log"
-	"net/http"
-	"time"
 )
 
 const defaultOpenAIBaseURL = "https://api.openai.com"
@@ -56,46 +51,24 @@ func (o *openaiProvider) Call(imageData []byte, prompt string) (string, error) {
 		Temperature: floatPtr(0),
 	}
 
-	jsonBody, err := json.Marshal(reqBody)
+	resp, err := o.post(reqBody)
 	if err != nil {
-		return "", fmt.Errorf("marshal request: %w", err)
+		return "", err
+	}
+	if err := statusError(o.Name(), resp); err != nil {
+		return "", err
 	}
 
-	apiURL := buildURL(o.baseURL, "/v1/chat/completions")
+	return openaiExtractText(resp.body)
+}
 
-	req, err := http.NewRequest("POST", apiURL, bytes.NewReader(jsonBody))
-	if err != nil {
-		return "", fmt.Errorf("build request: %w", err)
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+o.apiKey)
+func (o *openaiProvider) post(reqBody openaiRequest) (*apiResponse, error) {
+	return postJSON(buildURL(o.baseURL, "/v1/chat/completions"), map[string]string{
+		"Authorization": "Bearer " + o.apiKey,
+	}, reqBody)
+}
 
-	resp, err := httpClient.Do(req)
-	if err != nil {
-		return "", fmt.Errorf("API request: %w", err)
-	}
-
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	statusCode := resp.StatusCode
-	retryAfter := resp.Header.Get("Retry-After")
-	resp.Body.Close()
-
-	if statusCode == 429 {
-		wait := parseRetryAfter(retryAfter, rpmWindow)
-		log.Printf("captcha solver [openai]: rate limited, waiting %v", wait.Round(time.Second))
-		return "", &RateLimitError{Wait: wait, Message: "openai: rate limited"}
-	}
-
-	if statusCode == 401 || statusCode == 403 {
-		return "", &AuthError{Message: fmt.Sprintf("openai: auth failed (HTTP %d)", statusCode)}
-	}
-
-	if statusCode != 200 {
-		var oe openaiErrorResponse
-		json.Unmarshal(body, &oe)
-		return "", fmt.Errorf("openai: HTTP %d - %s", statusCode, truncate(oe.Error.Message, 100))
-	}
-
+func openaiExtractText(body []byte) (string, error) {
 	var gr openaiResponse
 	if err := json.Unmarshal(body, &gr); err != nil {
 		return "", fmt.Errorf("openai: parse response: %w", err)
@@ -146,12 +119,6 @@ type openaiChoice struct {
 
 type openaiMessageResponse struct {
 	Content string `json:"content"`
-}
-
-type openaiErrorResponse struct {
-	Error struct {
-		Message string `json:"message"`
-	} `json:"error"`
 }
 
 func floatPtr(f float64) *float64 { return &f }

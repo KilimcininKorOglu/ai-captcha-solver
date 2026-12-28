@@ -98,46 +98,53 @@ func (s *Solver) Solve(imageData []byte) (string, error) {
 			return "", fmt.Errorf("deadline exceeded after %d attempts", attempt)
 		}
 
-		rawText, err := s.provider.Call(imageData, s.cfg.Prompt)
-		if err != nil {
-			var rle *RateLimitError
-			if errors.As(err, &rle) {
-				if wait, ok := rle.Wait.(time.Duration); ok && wait > 0 {
-					if wait > remaining {
-						return "", fmt.Errorf("rate limited for %v, only %v until deadline", wait, remaining)
-					}
-					log.Printf("captcha solver [%s]: %s, waiting %v", s.provider.Name(), rle.Message, wait.Round(time.Second))
-					time.Sleep(wait)
-				}
-				continue
-			}
-
-			var ae *AuthError
-			if errors.As(err, &ae) {
-				if s.provider.Name() != "gemini" {
-					return "", fmt.Errorf("%s: %w", s.provider.Name(), ae)
-				}
-				continue
-			}
-
-			attempt++
-			if attempt < s.cfg.MaxRetries {
-				continue
-			}
-			return "", err
+		code, err := s.callOnce(imageData)
+		if err == nil {
+			return code, nil
 		}
 
-		code, err := extractCode(rawText)
-		if err != nil {
-			attempt++
-			if attempt < s.cfg.MaxRetries {
-				continue
+		var rle *RateLimitError
+		if errors.As(err, &rle) {
+			if err := s.waitForQuota(rle, remaining); err != nil {
+				return "", err
 			}
-			return "", err
+			continue
 		}
 
-		return code, nil
+		var ae *AuthError
+		if errors.As(err, &ae) {
+			return "", fmt.Errorf("%s: %w", s.provider.Name(), ae)
+		}
+
+		attempt++
+		if attempt >= s.cfg.MaxRetries {
+			return "", err
+		}
 	}
 
 	return "", fmt.Errorf("max retries (%d) exceeded", s.cfg.MaxRetries)
+}
+
+// callOnce sends one request and extracts the code from the answer.
+func (s *Solver) callOnce(imageData []byte) (string, error) {
+	rawText, err := s.provider.Call(imageData, s.cfg.Prompt)
+	if err != nil {
+		return "", err
+	}
+	return extractCode(rawText)
+}
+
+// waitForQuota sleeps for the wait of a rate limit, or fails when that wait
+// passes the deadline.
+func (s *Solver) waitForQuota(rle *RateLimitError, remaining time.Duration) error {
+	wait, ok := rle.Wait.(time.Duration)
+	if !ok || wait <= 0 {
+		return nil
+	}
+	if wait > remaining {
+		return fmt.Errorf("rate limited for %v, only %v until deadline", wait, remaining)
+	}
+	log.Printf("captcha solver [%s]: %s, waiting %v", s.provider.Name(), rle.Message, wait.Round(time.Second))
+	time.Sleep(wait)
+	return nil
 }

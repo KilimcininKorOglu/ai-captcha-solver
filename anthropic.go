@@ -1,14 +1,9 @@
 package captcha
 
 import (
-	"bytes"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"io"
-	"log"
-	"net/http"
-	"time"
 )
 
 const defaultAnthropicBaseURL = "https://api.anthropic.com"
@@ -57,47 +52,21 @@ func (a *anthropicProvider) Call(imageData []byte, prompt string) (string, error
 		}},
 	}
 
-	jsonBody, err := json.Marshal(reqBody)
+	resp, err := postJSON(buildURL(a.baseURL, "/v1/messages"), map[string]string{
+		"x-api-key":         a.apiKey,
+		"anthropic-version": "2023-06-01",
+	}, reqBody)
 	if err != nil {
-		return "", fmt.Errorf("marshal request: %w", err)
+		return "", err
+	}
+	if err := statusError(a.Name(), resp); err != nil {
+		return "", err
 	}
 
-	apiURL := buildURL(a.baseURL, "/v1/messages")
+	return anthropicExtractText(resp.body)
+}
 
-	req, err := http.NewRequest("POST", apiURL, bytes.NewReader(jsonBody))
-	if err != nil {
-		return "", fmt.Errorf("build request: %w", err)
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("x-api-key", a.apiKey)
-	req.Header.Set("anthropic-version", "2023-06-01")
-
-	resp, err := httpClient.Do(req)
-	if err != nil {
-		return "", fmt.Errorf("API request: %w", err)
-	}
-
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	statusCode := resp.StatusCode
-	retryAfter := resp.Header.Get("retry-after")
-	resp.Body.Close()
-
-	if statusCode == 429 {
-		wait := parseRetryAfter(retryAfter, rpmWindow)
-		log.Printf("captcha solver [anthropic]: rate limited, waiting %v", wait.Round(time.Second))
-		return "", &RateLimitError{Wait: wait, Message: "anthropic: rate limited"}
-	}
-
-	if statusCode == 401 || statusCode == 403 {
-		return "", &AuthError{Message: fmt.Sprintf("anthropic: auth failed (HTTP %d)", statusCode)}
-	}
-
-	if statusCode != 200 {
-		var ae anthropicErrorResponse
-		json.Unmarshal(body, &ae)
-		return "", fmt.Errorf("anthropic: HTTP %d - %s", statusCode, truncate(ae.Error.Message, 100))
-	}
-
+func anthropicExtractText(body []byte) (string, error) {
 	var gr anthropicResponse
 	if err := json.Unmarshal(body, &gr); err != nil {
 		return "", fmt.Errorf("anthropic: parse response: %w", err)
@@ -145,10 +114,4 @@ type anthropicResponse struct {
 type anthropicResponseBlock struct {
 	Type string `json:"type"`
 	Text string `json:"text"`
-}
-
-type anthropicErrorResponse struct {
-	Error struct {
-		Message string `json:"message"`
-	} `json:"error"`
 }

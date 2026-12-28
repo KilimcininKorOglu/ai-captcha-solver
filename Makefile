@@ -1,6 +1,9 @@
-.PHONY: all test test-race vet fmt doc-check
+.PHONY: all test test-race vet lint fmt doc-check
 
-all: vet test
+all: vet lint test
+
+lint:
+	golangci-lint run
 
 test:
 	go test -count=1 ./...
