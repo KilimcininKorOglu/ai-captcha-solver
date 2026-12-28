@@ -10,7 +10,7 @@ Görsel CAPTCHA'lardaki metni, görsel okuyabilen yapay zeka modelleriyle çöze
 go get github.com/KilimcininKorOglu/ai-captcha-solver
 ```
 
-Go 1.26.1 veya üstü gerekir. Paketin adı `captcha`.
+Go 1.26.12 veya üstü gerekir. Paketin adı `captcha`.
 
 ## Hızlı Başlangıç
 

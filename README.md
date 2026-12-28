@@ -10,7 +10,7 @@ A Go library that reads the text of image CAPTCHAs with vision-capable AI models
 go get github.com/KilimcininKorOglu/ai-captcha-solver
 ```
 
-Requires Go 1.26.1 or later. The package name is `captcha`.
+Requires Go 1.26.12 or later. The package name is `captcha`.
 
 ## Quick Start
 
