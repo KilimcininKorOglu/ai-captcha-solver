@@ -2,7 +2,7 @@
 
 [Türkçe](README.tr.md)
 
-A Go library that solves image-based CAPTCHAs using AI vision APIs. Supports Gemini, OpenAI, and Anthropic providers with API key pooling for Gemini.
+A Go library that reads the text of image CAPTCHAs with vision-capable AI models. It supports the Gemini, OpenAI and Anthropic APIs, and any server that is compatible with them. It uses only the Go standard library.
 
 ## Installation
 
@@ -10,153 +10,178 @@ A Go library that solves image-based CAPTCHAs using AI vision APIs. Supports Gem
 go get github.com/KilimcininKorOglu/ai-captcha-solver
 ```
 
-Requires Go 1.26 or later.
+Requires Go 1.26.1 or later. The package name is `captcha`.
 
 ## Quick Start
 
-### Gemini (default)
-
 ```go
-solver := captcha.New(captcha.Config{
-    APIKey: os.Getenv("GEMINI_API_KEY"),
-})
+package main
 
-code, err := solver.Solve(imageData)
+import (
+	"fmt"
+	"log"
+	"os"
+
+	captcha "github.com/KilimcininKorOglu/ai-captcha-solver"
+)
+
+func main() {
+	image, err := os.ReadFile("captcha.jpg")
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	cfg := captcha.Config{APIKey: os.Getenv("GEMINI_API_KEY")}
+	if err := captcha.Validate(cfg); err != nil {
+		log.Fatal(err)
+	}
+
+	code, err := captcha.New(cfg).Solve(image)
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(code)
+}
 ```
+
+`Solve` returns the code in lowercase letters and digits. Use JPEG images, because the library labels every image as `image/jpeg`.
+
+Create one solver and reuse it. It is safe for concurrent use from multiple goroutines.
+
+## Providers
+
+| Provider    | Default base URL                                   | Default model           | Key pool | Get an API key                                              |
+|-------------|----------------------------------------------------|-------------------------|----------|-------------------------------------------------------------|
+| `gemini`    | `https://generativelanguage.googleapis.com/v1beta` | `gemini-2.5-flash-lite` | Yes      | [Google AI Studio](https://aistudio.google.com/app/apikey)  |
+| `openai`    | `https://api.openai.com`                           | None, required          | No       | [OpenAI Platform](https://platform.openai.com/api-keys)     |
+| `anthropic` | `https://api.anthropic.com`                        | None, required          | No       | [Claude Console](https://platform.claude.com/settings/keys) |
+
+The model must accept image input.
 
 ### OpenAI
 
 ```go
 solver := captcha.New(captcha.Config{
-    Provider: "openai",
-    APIKey:   os.Getenv("OPENAI_API_KEY"),
-    Model:    "gpt-4o-mini",
+	Provider: "openai",
+	APIKey:   os.Getenv("OPENAI_API_KEY"),
+	Model:    "gpt-6-luna",
 })
-
-code, err := solver.Solve(imageData)
 ```
+
+The first request uses `max_tokens` and `temperature: 0`. If the model rejects these fields, the solver sends the request again with `max_completion_tokens` and without `temperature`, and keeps that form for later requests.
 
 ### Anthropic
 
 ```go
 solver := captcha.New(captcha.Config{
-    Provider: "anthropic",
-    APIKey:   os.Getenv("ANTHROPIC_API_KEY"),
-    Model:    "claude-sonnet-4-20250514",
+	Provider: "anthropic",
+	APIKey:   os.Getenv("ANTHROPIC_API_KEY"),
+	Model:    "claude-haiku-5-5",
 })
-
-code, err := solver.Solve(imageData)
 ```
 
-### Custom Base URL
+### Compatible Servers and Proxies
 
-All providers support custom base URLs for proxies or self-hosted endpoints:
+Set `BaseURL` to use another server with the same API:
 
 ```go
 solver := captcha.New(captcha.Config{
-    Provider: "openai",
-    BaseURL:  "https://my-proxy.example.com",
-    APIKey:   os.Getenv("API_KEY"),
-    Model:    "gpt-4o-mini",
+	Provider: "openai",
+	BaseURL:  "https://my-proxy.example.com",
+	APIKey:   os.Getenv("API_KEY"),
+	Model:    "your-model-id",
 })
 ```
 
-## API Key Pool (Gemini only)
+| Provider    | Path added to `BaseURL`           |
+|-------------|-----------------------------------|
+| `gemini`    | `/models/<model>:generateContent` |
+| `openai`    | `/v1/chat/completions`            |
+| `anthropic` | `/v1/messages`                    |
 
-Distribute requests across multiple API keys to avoid rate limits. Keys rotate round-robin. On HTTP 429, the rate-limited key enters a cooldown period while the remaining keys continue serving requests. If all keys are cooling down, the solver waits for the earliest one to become available.
+A Gemini `BaseURL` must contain the version, for example `/v1beta`. For OpenAI and Anthropic, a `BaseURL` that already ends with the full path is used as it is.
+
+### NVIDIA NIM Models (HermesTech)
+
+[HermesTech](https://nvidia.hermestech.uk) serves NVIDIA NIM models through the Anthropic Messages API. Sign up on the page with an email address to get an access key.
 
 ```go
 solver := captcha.New(captcha.Config{
-    APIKeys: []string{
-        os.Getenv("GEMINI_KEY_1"),
-        os.Getenv("GEMINI_KEY_2"),
-        os.Getenv("GEMINI_KEY_3"),
-    },
+	Provider: "anthropic",
+	BaseURL:  "https://nvidia.hermestech.uk",
+	APIKey:   os.Getenv("HERMESTECH_API_KEY"),
+	Model:    "your-vision-model-id",
 })
 ```
 
-The solver is safe for concurrent use from multiple goroutines.
-
-Key pooling is only available for the Gemini provider. OpenAI and Anthropic use a single key.
+The [model list](https://nvidia.hermestech.uk/v1/models) shows the models the server offers now. Choose one that accepts images.
 
 ## Configuration
 
-| Field      | Type     | Default                 | Description                                                                              |
-|------------|----------|-------------------------|------------------------------------------------------------------------------------------|
-| Provider   | string   | `gemini`                | AI provider: `gemini`, `openai`, `anthropic`                                             |
-| BaseURL    | string   | Provider default        | Custom API base URL                                                                      |
-| APIKey     | string   |                         | Single API key                                                                           |
-| APIKeys    | []string |                         | Key pool (Gemini only, round-robin, takes priority over APIKey)                          |
-| Model      | string   | `gemini-2.5-flash-lite` | Model name (required for OpenAI and Anthropic, optional for Gemini)                      |
-| Prompt     | string   | Generic CAPTCHA prompt  | Custom prompt sent to the AI                                                             |
-| MaxRetries | int      | 5                       | Max attempts for non-rate-limit errors (429 retries don't count, bounded by 5m deadline) |
+| Field        | Type       | Default                 | Description                                                    |
+|--------------|------------|-------------------------|----------------------------------------------------------------|
+| `Provider`   | `string`   | `gemini`                | `gemini`, `openai` or `anthropic`                              |
+| `BaseURL`    | `string`   | Provider default        | Address of a compatible server or a proxy                      |
+| `APIKey`     | `string`   |                         | Single API key                                                 |
+| `APIKeys`    | `[]string` |                         | Key pool, Gemini only. Takes priority over `APIKey`            |
+| `Model`      | `string`   | `gemini-2.5-flash-lite` | Model ID. Required for OpenAI and Anthropic                    |
+| `Prompt`     | `string`   | Built-in CAPTCHA prompt | Instruction sent with the image                                |
+| `MaxRetries` | `int`      | `5`                     | Maximum number of attempts. A rate limit does not count as one |
 
-## Provider Defaults
+`captcha.Validate(cfg)` returns an error in these cases:
 
-| Provider  | Default Base URL                                   | Default Model           | Key Pool |
-|-----------|----------------------------------------------------|-------------------------|----------|
-| gemini    | `https://generativelanguage.googleapis.com/v1beta` | `gemini-2.5-flash-lite` | Yes      |
-| openai    | `https://api.openai.com`                           | (required)              | No       |
-| anthropic | `https://api.anthropic.com`                        | (required)              | No       |
+- There is no API key.
+- `APIKeys` is set for a provider other than Gemini.
+- `Model` is empty for OpenAI or Anthropic.
 
-## Rate Limit Handling
+Call it before `New`. `New` panics when the provider is unknown or a required model is missing.
 
-1. On HTTP 429 from Gemini, the solver reads the `QuotaFailure` detail. A quota whose `quotaId` contains `PerDay` does not refill within minutes, so the key rests until the next midnight Pacific time. A `PerMinute` quota uses the `RetryInfo.retryDelay` Google returns. With neither detail, the `Retry-After` header applies, and without that, 60 seconds
-   - The daily reset uses a fixed UTC-8 offset, not the tz database, because an embedded target often ships no zoneinfo. During daylight saving the computed reset is one hour late
-   - `gemini-2.5-flash-lite` free tier allows 20 requests per day per project, so a large batch spends the quota and every later request returns 429 until the reset
-2. For Gemini with key pool: the rate-limited key enters per-key cooldown, other keys remain available
-3. For OpenAI/Anthropic: the solver sleeps for the retry duration before retrying
-4. On HTTP 401/403: Gemini disables the key for 24 hours; OpenAI/Anthropic return a fatal error
-5. A hard deadline of 5 minutes caps total `Solve` wall time regardless of retries
-
-## Validation
-
-Use `captcha.Validate(cfg)` to check a configuration before constructing a solver. Returns an error if the API key is missing, key pooling is used with a non-Gemini provider, or the model is missing for OpenAI/Anthropic.
-
-## How It Works
-
-1. Base64-encodes the CAPTCHA image
-2. Sends it to the configured AI API with a text prompt asking to read the characters
-3. Parses the response, lowercases the text, strips non-alphanumeric characters, validates length (4-8 chars)
-4. Returns the cleaned lowercase CAPTCHA text
-
-## Free API Providers
-
-### Gemini (Google)
-
-Free tier with rate limits. Get an API key at [Google AI Studio](https://aistudio.google.com/app/apikey).
-
-### NVIDIA NIM (HermesTech)
-
-Free access to multiple vision models via the Anthropic-compatible API at [HermesTech](https://nvidia.srv.hermestech.uk). No credit card required.
+## Key Pool (Gemini Only)
 
 ```go
 solver := captcha.New(captcha.Config{
-    Provider: "anthropic",
-    BaseURL:  "https://nvidia.srv.hermestech.uk",
-    APIKey:   "your-hermes-api-key",
-    Model:    "microsoft/phi-4-multimodal-instruct",
+	APIKeys: []string{
+		os.Getenv("GEMINI_KEY_1"),
+		os.Getenv("GEMINI_KEY_2"),
+	},
 })
 ```
 
-Available vision models (tested with CAPTCHA solving):
+The solver uses the keys in turn and skips a key that is resting. Google applies [rate limits](https://aistudio.google.com/docs/rate-limits) per project, not per API key, so use keys from different projects. In September 2026 the free tier of `gemini-2.5-flash-lite` allowed 20 requests per day per project.
 
-| Model                                     | Speed  | CAPTCHA |
-|-------------------------------------------|--------|---------|
-| `microsoft/phi-4-multimodal-instruct`     | ~400ms | Best    |
-| `nvidia/nemotron-nano-12b-v2-vl`          | ~600ms | Best    |
-| `qwen/qwen3.5-122b-a10b`                  | ~700ms | Best    |
-| `meta/llama-4-maverick-17b-128e-instruct` | ~2s    | Good    |
-| `meta/llama-3.2-11b-vision-instruct`      | ~4s    | Good    |
-| `google/gemma-3n-e2b-it`                  | ~6s    | Good    |
-| `google/gemma-3n-e4b-it`                  | ~9s    | Good    |
-| `meta/llama-3.2-90b-vision-instruct`      | ~9s    | Good    |
+## Errors and Retries
 
-### Paid API Keys
+| Event                                         | Gemini                                                                    | OpenAI and Anthropic                     |
+|-----------------------------------------------|---------------------------------------------------------------------------|------------------------------------------|
+| HTTP 429, daily quota                         | The key rests until midnight Pacific time. `Solve` returns an error       | Same as any other HTTP 429               |
+| Any other HTTP 429                            | The key rests for the time the API gives. `Solve` waits, then tries again | `Solve` waits, then tries again          |
+| HTTP 401 or 403                               | The key rests for 24 hours. `Solve` returns an error                      | `Solve` returns an `AuthError` at once   |
+| Other HTTP error, network error, invalid code | Counts as an attempt, up to `MaxRetries`                                  | Counts as an attempt, up to `MaxRetries` |
 
-- OpenAI: [OpenAI Platform](https://platform.openai.com/api-keys)
-- Anthropic: [Anthropic Console](https://console.anthropic.com/settings/keys)
+- When `Solve` returns an error because a Gemini key rests, call it again: the next call uses the next available key of the pool.
+- The wait time comes from the `RetryInfo` detail (Gemini) or the `Retry-After` header. Without them it is 60 seconds.
+- The daily reset uses a fixed UTC-8 offset, so that it also works on systems without time zone data. During daylight saving time the key rests one hour longer than necessary.
+- `Solve` starts no new attempt after 5 minutes, and returns an error at once when a wait would pass that limit. One request can take up to 30 seconds.
+
+## How It Works
+
+1. The library sends the image and the prompt to the model.
+2. It converts the answer to lowercase and removes everything except letters and digits.
+3. It accepts a result of 4 to 8 characters. If the model writes a longer text, it looks for the code in quotes and in single words.
+
+The library cannot tell a wrong code from a correct one. It also loses the case of the letters, so it does not fit case-sensitive CAPTCHAs.
+
+## Development
+
+```bash
+make test        # run the tests
+make test-race   # run the tests with the race detector
+make lint        # requires golangci-lint
+make fmt         # format the code
+```
+
+The tests use local mock servers and need no API key.
 
 ## License
 
-MIT
+[MIT](LICENSE)

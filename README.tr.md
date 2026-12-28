@@ -2,7 +2,7 @@
 
 [English](README.md)
 
-Yapay zeka görsel API'leri kullanarak CAPTCHA çözen Go kütüphanesi. Gemini, OpenAI ve Anthropic destekler. Gemini için API anahtar havuzu desteği vardır.
+Görsel CAPTCHA'lardaki metni, görsel okuyabilen yapay zeka modelleriyle çözen bir Go kütüphanesi. Gemini, OpenAI ve Anthropic API'lerini ve bunlarla uyumlu sunucuları destekler. Yalnızca Go standart kütüphanesini kullanır.
 
 ## Kurulum
 
@@ -10,153 +10,178 @@ Yapay zeka görsel API'leri kullanarak CAPTCHA çözen Go kütüphanesi. Gemini,
 go get github.com/KilimcininKorOglu/ai-captcha-solver
 ```
 
-Go 1.26 veya üstü gereklidir.
+Go 1.26.1 veya üstü gerekir. Paketin adı `captcha`.
 
 ## Hızlı Başlangıç
 
-### Gemini (varsayılan)
-
 ```go
-solver := captcha.New(captcha.Config{
-    APIKey: os.Getenv("GEMINI_API_KEY"),
-})
+package main
 
-code, err := solver.Solve(imageData)
+import (
+	"fmt"
+	"log"
+	"os"
+
+	captcha "github.com/KilimcininKorOglu/ai-captcha-solver"
+)
+
+func main() {
+	image, err := os.ReadFile("captcha.jpg")
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	cfg := captcha.Config{APIKey: os.Getenv("GEMINI_API_KEY")}
+	if err := captcha.Validate(cfg); err != nil {
+		log.Fatal(err)
+	}
+
+	code, err := captcha.New(cfg).Solve(image)
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(code)
+}
 ```
+
+`Solve`, kodu küçük harf ve rakam olarak döndürür. JPEG görsel kullanın, çünkü kütüphane her görseli `image/jpeg` olarak gönderir.
+
+Bir solver oluşturun ve onu tekrar kullanın. Aynı solver'ı birden fazla goroutine aynı anda güvenle kullanabilir.
+
+## Provider'lar
+
+| Provider    | Varsayılan base URL                                | Varsayılan model        | Key pool | API key alma adresi                                         |
+|-------------|----------------------------------------------------|-------------------------|----------|-------------------------------------------------------------|
+| `gemini`    | `https://generativelanguage.googleapis.com/v1beta` | `gemini-2.5-flash-lite` | Var      | [Google AI Studio](https://aistudio.google.com/app/apikey)  |
+| `openai`    | `https://api.openai.com`                           | Yok, zorunlu            | Yok      | [OpenAI Platform](https://platform.openai.com/api-keys)     |
+| `anthropic` | `https://api.anthropic.com`                        | Yok, zorunlu            | Yok      | [Claude Console](https://platform.claude.com/settings/keys) |
+
+Seçtiğiniz model görsel girdi kabul etmelidir.
 
 ### OpenAI
 
 ```go
 solver := captcha.New(captcha.Config{
-    Provider: "openai",
-    APIKey:   os.Getenv("OPENAI_API_KEY"),
-    Model:    "gpt-4o-mini",
+	Provider: "openai",
+	APIKey:   os.Getenv("OPENAI_API_KEY"),
+	Model:    "gpt-6-luna",
 })
-
-code, err := solver.Solve(imageData)
 ```
+
+İlk istek `max_tokens` ve `temperature: 0` alanlarını kullanır. Model bu alanları reddederse solver isteği `max_completion_tokens` ile ve `temperature` olmadan yeniden gönderir. Sonraki isteklerde de bu biçimi kullanır.
 
 ### Anthropic
 
 ```go
 solver := captcha.New(captcha.Config{
-    Provider: "anthropic",
-    APIKey:   os.Getenv("ANTHROPIC_API_KEY"),
-    Model:    "claude-sonnet-4-20250514",
+	Provider: "anthropic",
+	APIKey:   os.Getenv("ANTHROPIC_API_KEY"),
+	Model:    "claude-haiku-5-5",
 })
-
-code, err := solver.Solve(imageData)
 ```
 
-### Özel Base URL
+### Uyumlu Sunucular ve Proxy'ler
 
-Tüm sağlayıcılar proxy veya kendi barındırdığınız uç noktalar için özel base URL destekler:
+Aynı API'yi sunan başka bir sunucu için `BaseURL` alanını ayarlayın:
 
 ```go
 solver := captcha.New(captcha.Config{
-    Provider: "openai",
-    BaseURL:  "https://my-proxy.example.com",
-    APIKey:   os.Getenv("API_KEY"),
-    Model:    "gpt-4o-mini",
+	Provider: "openai",
+	BaseURL:  "https://my-proxy.example.com",
+	APIKey:   os.Getenv("API_KEY"),
+	Model:    "model-id",
 })
 ```
 
-## API Anahtar Havuzu (yalnızca Gemini)
+| Provider    | `BaseURL` sonuna eklenen yol      |
+|-------------|-----------------------------------|
+| `gemini`    | `/models/<model>:generateContent` |
+| `openai`    | `/v1/chat/completions`            |
+| `anthropic` | `/v1/messages`                    |
 
-Rate limit'e takılmamak için istekleri birden fazla API anahtarına dağıtın. Anahtarlar sırayla kullanılır. HTTP 429 alındığında, ilgili anahtar bekleme süresine girer ve diğer anahtarlar istekleri karşılamaya devam eder. Tüm anahtarlar bekleme süresindeyse, en erken hazır olacak anahtarı bekler.
+Gemini için `BaseURL` sürümü içermelidir, örneğin `/v1beta`. OpenAI ve Anthropic için tam yolla biten bir `BaseURL` olduğu gibi kullanılır.
+
+### NVIDIA NIM Modelleri (HermesTech)
+
+[HermesTech](https://nvidia.hermestech.uk), NVIDIA NIM modellerini Anthropic Messages API üzerinden sunar. Erişim key'i almak için sayfada e-posta adresinizle kaydolun.
 
 ```go
 solver := captcha.New(captcha.Config{
-    APIKeys: []string{
-        os.Getenv("GEMINI_KEY_1"),
-        os.Getenv("GEMINI_KEY_2"),
-        os.Getenv("GEMINI_KEY_3"),
-    },
+	Provider: "anthropic",
+	BaseURL:  "https://nvidia.hermestech.uk",
+	APIKey:   os.Getenv("HERMESTECH_API_KEY"),
+	Model:    "gorsel-model-id",
 })
 ```
 
-Solver birden fazla goroutine'den eş zamanlı kullanım için güvenlidir.
-
-Anahtar havuzu yalnızca Gemini sağlayıcısı için kullanılabilir. OpenAI ve Anthropic tek anahtar kullanır.
+[Model listesi](https://nvidia.hermestech.uk/v1/models), sunucunun şu anda sunduğu modelleri gösterir. Görsel kabul eden bir model seçin.
 
 ## Yapılandırma
 
-| Alan       | Tip      | Varsayılan              | Açıklama                                                                              |
-|------------|----------|-------------------------|---------------------------------------------------------------------------------------|
-| Provider   | string   | `gemini`                | Yapay zeka sağlayıcısı: `gemini`, `openai`, `anthropic`                               |
-| BaseURL    | string   | Sağlayıcı varsayılanı   | Özel API base URL'i                                                                   |
-| APIKey     | string   |                         | Tek API anahtarı                                                                      |
-| APIKeys    | []string |                         | Anahtar havuzu (yalnızca Gemini, APIKey'e göre öncelikli)                             |
-| Model      | string   | `gemini-2.5-flash-lite` | Model adı (OpenAI ve Anthropic için zorunlu, Gemini için isteğe bağlı)                |
-| Prompt     | string   | Genel CAPTCHA prompt'u  | Yapay zekaya gönderilen özel prompt                                                   |
-| MaxRetries | int      | 5                       | Rate limit dışı hatalar için maksimum deneme (429 sayılmaz, 5dk deadline ile sınırlı) |
+| Alan         | Tip        | Varsayılan              | Açıklama                                                      |
+|--------------|------------|-------------------------|---------------------------------------------------------------|
+| `Provider`   | `string`   | `gemini`                | `gemini`, `openai` veya `anthropic`                           |
+| `BaseURL`    | `string`   | Provider varsayılanı    | Uyumlu sunucunun veya proxy'nin adresi                        |
+| `APIKey`     | `string`   |                         | Tek API key                                                   |
+| `APIKeys`    | `[]string` |                         | Key pool, yalnızca Gemini. `APIKey` alanına göre önceliklidir |
+| `Model`      | `string`   | `gemini-2.5-flash-lite` | Model ID. OpenAI ve Anthropic için zorunludur                 |
+| `Prompt`     | `string`   | Hazır CAPTCHA prompt'u  | Görselle birlikte gönderilen talimat                          |
+| `MaxRetries` | `int`      | `5`                     | En fazla deneme sayısı. Rate limit deneme sayılmaz            |
 
-## Sağlayıcı Varsayılanları
+`captcha.Validate(cfg)` şu durumlarda hata döndürür:
 
-| Sağlayıcı | Varsayılan Base URL                                | Varsayılan Model        | Anahtar Havuzu |
-|-----------|----------------------------------------------------|-------------------------|----------------|
-| gemini    | `https://generativelanguage.googleapis.com/v1beta` | `gemini-2.5-flash-lite` | Evet           |
-| openai    | `https://api.openai.com`                           | (zorunlu)               | Hayır          |
-| anthropic | `https://api.anthropic.com`                        | (zorunlu)               | Hayır          |
+- API key yoksa.
+- Gemini dışındaki bir provider için `APIKeys` ayarlandıysa.
+- OpenAI veya Anthropic için `Model` boşsa.
 
-## Rate Limit Yönetimi
+Bu fonksiyonu `New` fonksiyonundan önce çağırın. `New`, provider bilinmiyorsa veya zorunlu model eksikse panic verir.
 
-1. Gemini'den HTTP 429 alındığında solver `QuotaFailure` detayını okur. `quotaId` içinde `PerDay` geçen kota dakikalar içinde yenilenmez, bu yüzden anahtar Pasifik saatiyle bir sonraki gece yarısına kadar bekler. `PerMinute` kotasında Google'ın döndürdüğü `RetryInfo.retryDelay` kullanılır. İki detay da yoksa `Retry-After` header'ı, o da yoksa 60 saniye uygulanır
-   - Günlük sıfırlama tz veritabanı yerine sabit UTC-8 ofseti kullanır, çünkü gömülü hedeflerde zoneinfo bulunmaz. Yaz saatinde hesaplanan sıfırlama bir saat geç olur
-   - `gemini-2.5-flash-lite` free tier proje başına günde 20 istek verir, bu yüzden büyük bir batch kotayı tüketir ve sonraki her istek sıfırlamaya kadar 429 döner
-2. Gemini anahtar havuzunda: ilgili anahtar beklemeye girer, diğer anahtarlar kullanılabilir kalır
-3. OpenAI/Anthropic: bekleme süresi boyunca uyur, sonra tekrar dener
-4. HTTP 401/403: Gemini anahtarı 24 saat devre dışı bırakır; OpenAI/Anthropic kalıcı hata döndürür
-5. Toplam `Solve` süresi 5 dakikayla sınırlıdır
-
-## Doğrulama
-
-Solver oluşturmadan önce yapılandırmayı kontrol etmek için `captcha.Validate(cfg)` kullanın. API anahtarı eksikse, Gemini dışı bir sağlayıcıyla anahtar havuzu kullanılıyorsa veya OpenAI/Anthropic için model belirtilmemişse hata döndürür.
-
-## Nasıl Çalışır
-
-1. CAPTCHA görselini base64 olarak kodlar
-2. Yapılandırılmış yapay zeka API'sine metin prompt'u ile birlikte gönderir
-3. Yanıtı parse eder, küçük harfe çevirir, alfanümerik olmayan karakterleri temizler, uzunluğu doğrular (4-8 karakter)
-4. Temizlenmiş küçük harfli CAPTCHA metnini döndürür
-
-## Ücretsiz API Sağlayıcıları
-
-### Gemini (Google)
-
-Rate limitli ücretsiz katman. [Google AI Studio](https://aistudio.google.com/app/apikey) üzerinden ücretsiz API anahtarı alabilirsiniz.
-
-### NVIDIA NIM (HermesTech)
-
-[HermesTech](https://nvidia.srv.hermestech.uk) üzerinden Anthropic uyumlu API ile birden fazla görsel modele ücretsiz erişim. Kredi kartı gerekmez.
+## Key Pool (Yalnızca Gemini)
 
 ```go
 solver := captcha.New(captcha.Config{
-    Provider: "anthropic",
-    BaseURL:  "https://nvidia.srv.hermestech.uk",
-    APIKey:   "hermes-api-anahtariniz",
-    Model:    "microsoft/phi-4-multimodal-instruct",
+	APIKeys: []string{
+		os.Getenv("GEMINI_KEY_1"),
+		os.Getenv("GEMINI_KEY_2"),
+	},
 })
 ```
 
-CAPTCHA çözümü ile test edilmiş görsel modeller:
+Solver key'leri sırayla kullanır ve beklemedeki key'i atlar. Google [rate limit](https://aistudio.google.com/docs/rate-limits) değerlerini API key başına değil, proje başına uygular. Bu yüzden farklı projelerin key'lerini kullanın. Eylül 2026'da `gemini-2.5-flash-lite` modelinin ücretsiz kullanım sınırı proje başına günde 20 istekti.
 
-| Model                                     | Hız    | Başarı |
-|-------------------------------------------|--------|--------|
-| `microsoft/phi-4-multimodal-instruct`     | ~400ms | En iyi |
-| `nvidia/nemotron-nano-12b-v2-vl`          | ~600ms | En iyi |
-| `qwen/qwen3.5-122b-a10b`                  | ~700ms | En iyi |
-| `meta/llama-4-maverick-17b-128e-instruct` | ~2s    | İyi    |
-| `meta/llama-3.2-11b-vision-instruct`      | ~4s    | İyi    |
-| `google/gemma-3n-e2b-it`                  | ~6s    | İyi    |
-| `google/gemma-3n-e4b-it`                  | ~9s    | İyi    |
-| `meta/llama-3.2-90b-vision-instruct`      | ~9s    | İyi    |
+## Hatalar ve Yeniden Denemeler
 
-### Ücretli API Anahtarları
+| Olay                                         | Gemini                                                                            | OpenAI ve Anthropic                               |
+|----------------------------------------------|-----------------------------------------------------------------------------------|---------------------------------------------------|
+| HTTP 429, günlük kota                        | Key, Pasifik saatiyle gece yarısına kadar beklemeye alınır. `Solve` hata döndürür | Diğer HTTP 429 yanıtlarıyla aynıdır               |
+| Diğer HTTP 429 yanıtları                     | Key, API'nin verdiği süre kadar beklemeye alınır. `Solve` bekler ve yeniden dener | `Solve` bekler ve yeniden dener                   |
+| HTTP 401 veya 403                            | Key 24 saat beklemeye alınır. `Solve` hata döndürür                               | `Solve` hemen `AuthError` döndürür                |
+| Diğer HTTP hataları, ağ hatası, geçersiz kod | Deneme sayılır, en fazla `MaxRetries` kez denenir                                 | Deneme sayılır, en fazla `MaxRetries` kez denenir |
 
-- OpenAI: [OpenAI Platform](https://platform.openai.com/api-keys)
-- Anthropic: [Anthropic Console](https://console.anthropic.com/settings/keys)
+- Bir Gemini key'i beklemeye alındığı için `Solve` hata döndürürse onu yeniden çağırın. Sonraki çağrı, pool'daki sıradaki uygun key'i kullanır.
+- Bekleme süresi `RetryInfo` detayından (Gemini) veya `Retry-After` header'ından gelir. İkisi de yoksa süre 60 saniyedir.
+- Günlük sıfırlama sabit UTC-8 farkıyla hesaplanır. Böylece saat dilimi verisi olmayan sistemlerde de çalışır. Yaz saatinde key gerekenden bir saat fazla bekler.
+- `Solve`, 5 dakikadan sonra yeni deneme başlatmaz. Bekleme bu sınırı aşacaksa hemen hata döndürür. Tek bir istek en fazla 30 saniye sürebilir.
+
+## Nasıl Çalışır
+
+1. Kütüphane görseli ve prompt'u modele gönderir.
+2. Cevabı küçük harfe çevirir, harf ve rakam dışındaki her şeyi siler.
+3. 4 ile 8 karakter arasındaki sonucu kabul eder. Model daha uzun bir metin yazarsa kodu tırnak içinde ve tek tek kelimelerde arar.
+
+Kütüphane yanlış kodu doğru koddan ayıramaz. Büyük ve küçük harf farkı da kaybolur, bu yüzden bu farkı arayan CAPTCHA'lara uygun değildir.
+
+## Geliştirme
+
+```bash
+make test        # testleri çalıştırır
+make test-race   # testleri race detector ile çalıştırır
+make lint        # golangci-lint gerektirir
+make fmt         # kodu biçimlendirir
+```
+
+Testler yerel mock sunucular kullanır, API key gerektirmez.
 
 ## Lisans
 
-MIT
+[MIT](LICENSE)
