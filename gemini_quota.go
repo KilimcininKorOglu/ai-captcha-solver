@@ -56,14 +56,17 @@ func quotaKindOf(ge geminiError) quotaKind {
 	return quotaUnknown
 }
 
-// retryInfoDelay returns the delay Google asked for in the RetryInfo detail.
+// retryInfoDelay returns the delay Google asked for in the RetryInfo detail,
+// held between one second and rpmWindow. The value comes from outside: a tiny
+// one would repeat the request without a pause, and a huge one would hold the
+// key for that long.
 func retryInfoDelay(ge geminiError) (time.Duration, bool) {
 	for _, detail := range ge.Error.Details {
 		if detail.RetryDelay == "" {
 			continue
 		}
 		if d, err := time.ParseDuration(detail.RetryDelay); err == nil && d > 0 {
-			return d, true
+			return min(max(d, time.Second), rpmWindow), true
 		}
 	}
 	return 0, false

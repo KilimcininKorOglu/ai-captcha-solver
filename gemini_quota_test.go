@@ -1,6 +1,7 @@
 package captcha
 
 import (
+	"fmt"
 	"testing"
 	"time"
 )
@@ -71,6 +72,22 @@ func TestDailyResetIsAlwaysAhead(t *testing.T) {
 		now := time.Date(2026, 9, 17, hour, 30, 0, 0, dailyResetZone)
 		if got := timeUntilDailyReset(now); got <= 0 || got > 24*time.Hour {
 			t.Errorf("hour %d: wait = %v, want between 0 and 24h", hour, got)
+		}
+	}
+}
+
+// The delay comes from outside. A tiny one would repeat the request without a
+// pause until the deadline, and a huge one would hold the key for that long.
+func TestRetryInfoDelayIsBounded(t *testing.T) {
+	for delay, want := range map[string]time.Duration{
+		"0.000001s": time.Second,
+		"-5s":       rpmWindow,
+		"999999h":   rpmWindow,
+		"30s":       30 * time.Second,
+	} {
+		body := fmt.Appendf(nil, `{"error":{"details":[{"retryDelay":%q}]}}`, delay)
+		if got, _ := quotaCooldown(body, "", time.Now()); got != want {
+			t.Errorf("retryDelay %s: cooldown = %v, want %v", delay, got, want)
 		}
 	}
 }
