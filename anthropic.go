@@ -76,11 +76,14 @@ func anthropicExtractText(body []byte) (string, error) {
 		return "", fmt.Errorf("anthropic: incomplete response: %s", gr.StopReason)
 	}
 
-	if len(gr.Content) == 0 || gr.Content[0].Text == "" {
-		return "", fmt.Errorf("anthropic: empty response")
+	// A model that thinks puts a thinking block, which has no text, first.
+	for _, block := range gr.Content {
+		if block.Text != "" {
+			return block.Text, nil
+		}
 	}
 
-	return gr.Content[0].Text, nil
+	return "", fmt.Errorf("anthropic: empty response")
 }
 
 type anthropicRequest struct {
