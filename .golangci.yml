@@ -4,6 +4,8 @@ linters:
   default: standard
   enable:
     - gocyclo
+    - gosec
+    - modernize
   settings:
     gocyclo:
       min-complexity: 10
