@@ -81,7 +81,7 @@ func (g *geminiProvider) acquireKey() (string, time.Duration) {
 		return key, 0
 	}
 
-	return "", time.Until(earliest)
+	return "", earliest.Sub(now)
 }
 
 func (g *geminiProvider) markCooldown(key string, d time.Duration) {
@@ -91,13 +91,14 @@ func (g *geminiProvider) markCooldown(key string, d time.Duration) {
 }
 
 // restKey puts a rate-limited key on cooldown for as long as its exhausted
-// quota needs, and reports the wait to the caller.
+// quota needs. The error carries no wait, because another key may be free: the
+// next acquireKey picks that key, or reports the wait of the whole pool.
 func (g *geminiProvider) restKey(key string, body []byte, retryAfter string) error {
 	cooldown, kind := quotaCooldown(body, retryAfter, time.Now())
 	masked := maskKey(key)
 	log.Printf("captcha solver: key %s hit its %s, cooling down %v", masked, kind, cooldown.Round(time.Second))
 	g.markCooldown(key, cooldown)
-	return &RateLimitError{Wait: cooldown, Message: fmt.Sprintf("key %s hit its %s", masked, kind)}
+	return &RateLimitError{Message: fmt.Sprintf("key %s hit its %s", masked, kind)}
 }
 
 // isAuthFailure reports whether the status means the key itself is refused.
@@ -106,12 +107,13 @@ func isAuthFailure(statusCode int) bool {
 }
 
 // disableKey holds a refused key out of the pool for a day, because a rejected
-// key does not start working again within a request.
+// key does not start working again within a request. Like restKey, it leaves the
+// wait to the next acquireKey.
 func (g *geminiProvider) disableKey(key string, statusCode int) error {
 	masked := maskKey(key)
 	log.Printf("captcha solver: key %s auth failed (HTTP %d), permanently disabled", masked, statusCode)
 	g.markCooldown(key, 24*time.Hour)
-	return &RateLimitError{Wait: 24 * time.Hour, Message: fmt.Sprintf("key %s auth failed", masked)}
+	return &RateLimitError{Message: fmt.Sprintf("key %s auth failed", masked)}
 }
 
 func (g *geminiProvider) Call(imageData []byte, prompt string) (string, error) {
