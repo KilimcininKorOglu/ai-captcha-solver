@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -70,5 +71,16 @@ func TestSolveFailsAtOnceWhenEveryKeyRests(t *testing.T) {
 		if len(*keys) != 1 {
 			t.Errorf("HTTP %d: requests = %d, want 1", status, len(*keys))
 		}
+	}
+}
+
+// A proxy in front of the API can answer with an HTML page. The error has to
+// say so instead of ending in an empty message.
+func TestGeminiReportsAnErrorBodyThatIsNotJSON(t *testing.T) {
+	url, _ := mockGemini(t, 502, `<html>Bad Gateway</html>`)
+
+	_, err := solve(Config{BaseURL: url, APIKey: "bad", MaxRetries: 1})
+	if err == nil || !strings.Contains(err.Error(), "HTTP 502") || !strings.Contains(err.Error(), "not JSON") {
+		t.Errorf("err = %v, want HTTP 502 and the reason", err)
 	}
 }

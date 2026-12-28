@@ -21,7 +21,7 @@ type apiResponse struct {
 	body       []byte
 }
 
-// apiErrorResponse is the error body that the OpenAI and Anthropic APIs share.
+// apiErrorResponse is the part of an error body that all three APIs share.
 type apiErrorResponse struct {
 	Error struct {
 		Message string `json:"message"`

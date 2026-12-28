@@ -1,13 +1,10 @@
 package captcha
 
 import (
-	"bytes"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"io"
 	"log"
-	"net/http"
 	"sync"
 	"time"
 )
@@ -132,11 +129,6 @@ func (g *geminiProvider) Call(imageData []byte, prompt string) (string, error) {
 		},
 	}
 
-	jsonBody, err := json.Marshal(reqBody)
-	if err != nil {
-		return "", fmt.Errorf("marshal request: %w", err)
-	}
-
 	key, wait := g.acquireKey()
 	if key == "" && wait > 0 {
 		return "", &RateLimitError{Wait: wait, Message: fmt.Sprintf("all keys cooling down for %v", wait.Round(time.Second))}
@@ -147,38 +139,25 @@ func (g *geminiProvider) Call(imageData []byte, prompt string) (string, error) {
 
 	apiURL := fmt.Sprintf("%s/models/%s:generateContent", g.baseURL, g.model)
 
-	req, err := http.NewRequest("POST", apiURL, bytes.NewReader(jsonBody))
+	resp, err := postJSON(apiURL, map[string]string{"x-goog-api-key": key}, reqBody)
 	if err != nil {
-		return "", fmt.Errorf("build request: %w", err)
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("x-goog-api-key", key)
-
-	resp, err := httpClient.Do(req)
-	if err != nil {
-		return "", fmt.Errorf("API request: %w", err)
+		return "", err
 	}
 
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	statusCode := resp.StatusCode
-	retryAfter := resp.Header.Get("Retry-After")
-	resp.Body.Close()
-
-	if statusCode == 429 {
-		return "", g.restKey(key, body, retryAfter)
+	if resp.statusCode == 429 {
+		return "", g.restKey(key, resp.body, resp.retryAfter)
 	}
 
-	if isAuthFailure(statusCode) {
-		return "", g.disableKey(key, statusCode)
+	if isAuthFailure(resp.statusCode) {
+		return "", g.disableKey(key, resp.statusCode)
 	}
 
-	if statusCode != 200 {
-		var ge geminiError
-		json.Unmarshal(body, &ge)
-		return "", fmt.Errorf("API error: HTTP %d - %s", statusCode, truncate(sanitizeKeyFromMessage(ge.Error.Message), 100))
+	if resp.statusCode != 200 {
+		message := sanitizeKeyFromMessage(apiErrorMessage(resp.body))
+		return "", fmt.Errorf("API error: HTTP %d - %s", resp.statusCode, truncate(message, 100))
 	}
 
-	return geminiExtractText(body)
+	return geminiExtractText(resp.body)
 }
 
 func geminiExtractText(body []byte) (string, error) {
