@@ -83,7 +83,7 @@ func Validate(cfg Config) error {
 	}
 
 	if cfg.Provider != "gemini" && cfg.Model == "" {
-		return fmt.Errorf("Model is required for %s provider", cfg.Provider)
+		return fmt.Errorf("%s: Model is required", cfg.Provider)
 	}
 
 	return nil
